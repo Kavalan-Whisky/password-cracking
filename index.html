@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>密碼破解速度與熵值實驗室</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--bad:#f85149;--good:#3fb950;--warn:#d29922}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;line-height:1.6}
+main{max-width:960px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:.4em 0}.sub{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.warnbox{border:1px solid var(--bad);background:#2a0d0d;border-radius:12px;padding:12px 16px;margin:14px 0}
+.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}.mut{color:var(--mut)}
+label{display:block;margin:10px 0 4px;font-weight:600}
+input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0d1117;color:var(--txt);font-size:1rem}
+input[type=range]{width:100%}
+button{background:var(--acc);color:#04101f;border:0;border-radius:8px;padding:10px 18px;font-size:1rem;font-weight:700;cursor:pointer;margin:8px 8px 0 0}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.mono{font-family:ui-monospace,Menlo,monospace;word-break:break-all;font-size:.92rem}
+.meter{height:18px;background:#010409;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:8px 0}
+.meter>div{height:100%;width:0%;transition:width .25s}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left}
+footer{color:var(--mut);font-size:.85rem;padding:24px 4px}
+.big{font-size:1.25rem;font-weight:800}
+ul{margin:.4em 0;padding-left:1.3em}
+</style>
+</head>
+<body>
+<main>
+<h1>🔓 密碼破解速度與熵值實驗室</h1>
+<p class="sub">「我的密碼有大小寫加數字，應該很安全吧？」——不一定。攻擊者用 GPU 每秒能試上千億個 MD5，而人類愛用的規律（字典字、連號、生日）會讓實際強度遠低於理論值。這裡用真實的熵值計算與模式懲罰，教你看清差距。</p>
+
+<div class="warnbox">🚨 <strong>絕對不要輸入你的真實密碼！</strong>本頁所有分析都在你的瀏覽器本機完成、不上傳、不儲存（重新整理即消失），但養成習慣：任何網站要你輸入真實密碼做「強度測試」都值得懷疑。請只輸入<strong>虛構的範例</strong>。本站為防禦性教育用途。</div>
+
+<section class="card">
+<h2>1️⃣ 熵值現實檢驗（輸入虛構範例）</h2>
+<label for="pwIn">範例密碼（切勿輸入真實密碼）</label>
+<input type="text" id="pwIn" value="Password123!" autocomplete="off" autocapitalize="off" spellcheck="false">
+<div>
+<button class="ghost" data-ex="password">password</button>
+<button class="ghost" data-ex="P@ssw0rd2024">P@ssw0rd2024</button>
+<button class="ghost" data-ex="qwerty123">qwerty123</button>
+<button class="ghost" data-ex="Xk9#mQ2$vL8p">隨機 12 字元</button>
+<button class="ghost" data-ex="correct horse battery staple">四字通行短語</button>
+<button id="clearBtn" class="ghost">🧹 清除</button>
+</div>
+<div class="meter"><div id="scoreBar"></div></div>
+<p id="scoreOut" aria-live="polite"></p>
+<ul id="penaltyList"></ul>
+</section>
+
+<section class="card">
+<h2>2️⃣ 破解時間估計（依雜湊演算法）</h2>
+<p class="mut">假設攻擊者已取得密碼雜湊資料庫、離線用單張高階 GPU 猜測。下表速率為<strong>示意數量級</strong>（參考公開 hashcat 基準的量級，實際依硬體、參數與最佳化而異；多卡叢集更快）。平均破解時間 = 2<sup>熵值−1</sup> ÷ 速率。</p>
+<table>
+<tr><th>儲存方式</th><th>示意速率（次/秒）</th><th>平均破解時間</th></tr>
+<tbody id="crackTable"></tbody>
+</table>
+<p class="mut">重點：MD5／SHA-256 是為「快」設計的，拿來存密碼等於幫攻擊者加速；bcrypt／Argon2 故意又慢又吃記憶體，把每秒嘗試壓低好幾個數量級——這是防禦方能做的最有效投資之一。</p>
+</section>
+
+<section class="card">
+<h2>3️⃣ 通行短語（passphrase）為什麼贏</h2>
+<label for="wordsRange">隨機單字數：<span id="wordsVal">5</span>（自 7,776 字 Diceware 詞表隨機抽取）</label>
+<input type="range" id="wordsRange" min="3" max="8" value="5">
+<p id="phraseOut" aria-live="polite"></p>
+<table>
+<tr><th>策略</th><th>熵值（約）</th><th>好記嗎</th></tr>
+<tr><td>8 字元隨機（大小寫+數字+符號）</td><td>52 位元</td><td>難記</td></tr>
+<tr><td>人類自創「複雜」密碼（如 P@ssw0rd2024）</td><td class="bad">常 &lt; 30 位元</td><td>以為好記，其實可預測</td></tr>
+<tr><td>5 個隨機單字通行短語</td><td class="good">65 位元</td><td>好記好打</td></tr>
+<tr><td>6 個隨機單字通行短語</td><td class="good">78 位元</td><td>好記好打</td></tr>
+</table>
+<p class="mut">前提是單字必須<strong>真的隨機</strong>抽取（骰子或密碼管理器產生），自己挑的「隨機」單字可預測得多。不同網站請用不同密碼，交給密碼管理器保管，並開啟雙重驗證（2FA）。</p>
+</section>
+
+<section class="card">
+<h2>4️⃣ 防禦清單</h2>
+<ul>
+<li>每個網站用<strong>不同</strong>密碼（資料外洩時不會連環爆），用密碼管理器產生與保管。</li>
+<li>長度優先：通行短語或 16 字元以上隨機字串。</li>
+<li>開啟雙重驗證（2FA／passkey），密碼被猜中也不至於直接淪陷。</li>
+<li>開發者：密碼儲存請用 Argon2id／bcrypt／scrypt 加鹽，絕不用 MD5／SHA-256 直接雜湊。</li>
+<li>永遠不要在「強度測試」網站輸入真實密碼——包括本站。</li>
+</ul>
+</section>
+
+<footer>
+<p><strong>免責聲明：</strong>本站僅供教育與防禦性資安學習之用。熵值與破解時間為模型估計（模式懲罰為 zxcvbn 風格的簡化版），GPU 速率為示意數量級，實際結果依攻擊者資源與密碼本身而異。本站不蒐集、不儲存、不上傳任何輸入內容；請勿輸入真實密碼，也請勿將本站用於破解他人密碼。</p>
+</footer>
+</main>
+
+<script>
+"use strict";
+/* ---------- core pure functions ---------- */
+const DICTIONARY = ["password","passwd","letmein","welcome","admin","login","monkey","dragon","football","baseball",
+  "sunshine","master","shadow","superman","batman","princess","iloveyou","qwerty","abc123","trustno1",
+  "starwars","computer","internet","samsung","killer","hunter","charlie","jordan","michael","jennifer",
+  "hello","freedom","whatever","nicole","jessica","pepper","123456","12345678","123456789","111111","123123","654321"];
+const KEYBOARD_ROWS = ["qwertyuiop","asdfghjkl","zxcvbnm","1234567890"];
+/* Illustrative single high-end GPU rates (order of magnitude, hashcat-style benchmarks) */
+const RATES = [
+  { name:"MD5（不該用來存密碼）", rate:1e11 },
+  { name:"SHA-256（不該用來存密碼）", rate:2e10 },
+  { name:"bcrypt（cost 12）", rate:1e4 },
+  { name:"Argon2id（記憶體硬）", rate:1e3 }
+];
+function charsetSize(pw){
+  let n = 0;
+  if(/[a-z]/.test(pw)) n += 26;
+  if(/[A-Z]/.test(pw)) n += 26;
+  if(/[0-9]/.test(pw)) n += 10;
+  if(/[^a-zA-Z0-9\s]/.test(pw)) n += 33;
+  if(/\s/.test(pw)) n += 1;
+  return n;
+}
+function naiveEntropy(pw){
+  const cs = charsetSize(pw);
+  return cs === 0 ? 0 : pw.length * Math.log2(cs);
+}
+function deLeet(s){
+  return s.toLowerCase().replace(/[@4]/g,"a").replace(/0/g,"o").replace(/[1!|]/g,"i")
+    .replace(/3/g,"e").replace(/\$/g,"s").replace(/5/g,"s").replace(/7/g,"t");
+}
+function longestSequence(pw){
+  const s = pw.toLowerCase(); let best = 0;
+  for(let i = 0; i < s.length; i++){
+    let up = 1, down = 1;
+    for(let j = i + 1; j < s.length; j++){
+      if(s.charCodeAt(j) === s.charCodeAt(j-1) + 1) up++; else break;
+    }
+    for(let j = i + 1; j < s.length; j++){
+      if(s.charCodeAt(j) === s.charCodeAt(j-1) - 1) down++; else break;
+    }
+    best = Math.max(best, up, down);
+  }
+  for(const row of KEYBOARD_ROWS){
+    for(let len = 3; len <= row.length; len++)
+      for(let i = 0; i + len <= row.length; i++)
+        if(s.includes(row.substr(i, len)) || s.includes(row.substr(i, len).split("").reverse().join("")))
+          best = Math.max(best, len);
+  }
+  return best;
+}
+function analyzePassword(pw){
+  const penalties = [];
+  const naive = naiveEntropy(pw);
+  const words = pw.trim().split(/\s+/).filter(Boolean);
+  /* passphrase of >=3 words: entropy from wordlist model */
+  if(words.length >= 3 && words.every(w => /^[a-zA-Z]+$/.test(w))){
+    const bits = words.length * Math.log2(7776);
+    return { length:pw.length, charset:charsetSize(pw), naiveBits:naive, effectiveBits:bits,
+      penalties:[{ type:"passphrase", detail:words.length + " 個單字通行短語（以 7,776 字詞表隨機抽取估算；自選單字會更弱）", bits:0 }],
+      score:scoreFor(bits), isPassphrase:true };
+  }
+  let eff = naive;
+  const norm = deLeet(pw);
+  for(const w of DICTIONARY){
+    if(norm.includes(w)){
+      const pen = Math.max(0, eff - 12);
+      penalties.push({ type:"dictionary", detail:"包含常見字典字／弱密碼「" + w + "」（含 l33t 變形偵測），攻擊者的字典第一批就會試到", bits:pen });
+      eff = Math.min(eff, 12 + Math.max(0, pw.length - w.length) * 2);
+      break;
+    }
+  }
+  const seq = longestSequence(pw);
+  if(seq >= 3){
+    const pen = (seq - 2) * 4;
+    penalties.push({ type:"sequence", detail:"包含長度 " + seq + " 的連號／鍵盤序列（如 abc、123、qwerty）", bits:pen });
+    eff -= pen;
+  }
+  const rep = pw.match(/(.)\1{2,}/);
+  if(rep){
+    const pen = (rep[0].length - 1) * 3;
+    penalties.push({ type:"repeat", detail:"包含重複字元「" + rep[0] + "」", bits:pen });
+    eff -= pen;
+  }
+  const repBlock = pw.match(/^(.{2,})\1+$/);
+  if(repBlock){
+    penalties.push({ type:"repeat-block", detail:"整串是「" + repBlock[1] + "」的重複", bits:naive / 2 });
+    eff = Math.min(eff, naive / 2);
+  }
+  const year = pw.match(/(19|20)\d{2}/);
+  if(year){
+    penalties.push({ type:"date", detail:"包含年份「" + year[0] + "」（生日／紀念年是攻擊者必試的）", bits:8 });
+    eff -= 8;
+  } else if(/\d{4}/.test(pw) && pw.length <= 10){
+    penalties.push({ type:"date", detail:"包含 4 位數字（可能是日期 MMDD／年份）", bits:5 });
+    eff -= 5;
+  }
+  if(/^[A-Z][a-z]+\d+[!@#$%^&*]?$/.test(pw)){
+    penalties.push({ type:"pattern", detail:"符合「首字大寫單字＋數字＋符號」的經典人類模式，規則式攻擊專打這種", bits:10 });
+    eff -= 10;
+  }
+  if(pw.length > 0 && pw.length < 8){
+    penalties.push({ type:"short", detail:"長度不足 8 字元", bits:0 });
+  }
+  eff = Math.max(pw.length ? 4 : 0, Math.min(eff, naive));
+  return { length:pw.length, charset:charsetSize(pw), naiveBits:naive, effectiveBits:eff,
+    penalties, score:scoreFor(eff), isPassphrase:false };
+}
+function scoreFor(bits){
+  if(bits < 28) return 0;
+  if(bits < 40) return 1;
+  if(bits < 55) return 2;
+  if(bits < 70) return 3;
+  return 4;
+}
+const SCORE_LABEL = ["極弱 🔴","弱 🟠","普通 🟡","強 🟢","極強 💪"];
+function crackTimeSeconds(bits, rate){ return Math.pow(2, bits - 1) / rate; }
+function formatDuration(sec){
+  if(!isFinite(sec)) return "近乎永遠";
+  if(sec < 1) return "不到 1 秒";
+  if(sec < 60) return Math.round(sec) + " 秒";
+  if(sec < 3600) return Math.round(sec / 60) + " 分鐘";
+  if(sec < 86400) return (sec / 3600).toFixed(1) + " 小時";
+  if(sec < 86400 * 365) return Math.round(sec / 86400) + " 天";
+  const years = sec / (86400 * 365);
+  if(years < 1e6) return Math.round(years).toLocaleString() + " 年";
+  const e = Math.floor(Math.log10(years));
+  return (years / Math.pow(10, e)).toFixed(1) + "×10^" + e + " 年（遠超宇宙年齡）";
+}
+function passphraseEntropy(words, wordlistSize){
+  return words * Math.log2(wordlistSize == null ? 7776 : wordlistSize);
+}
+
+/* ---------- UI ---------- */
+const $ = id => document.getElementById(id);
+const SCORE_COLOR = ["#f85149","#db6d28","#d29922","#3fb950","#58a6ff"];
+function update(){
+  const pw = $("pwIn").value;
+  const r = analyzePassword(pw);
+  $("scoreBar").style.width = Math.min(100, r.effectiveBits) + "%";
+  $("scoreBar").style.background = SCORE_COLOR[r.score];
+  $("scoreOut").innerHTML = pw.length === 0 ? "輸入虛構範例開始分析。" :
+    "強度評分：<span class='big'>" + SCORE_LABEL[r.score] + "</span><br>" +
+    "長度 " + r.length + " 字元，字元集約 " + r.charset + " 種；理論熵值 " + r.naiveBits.toFixed(1) +
+    " 位元，扣除人類規律後<strong>有效熵值約 " + r.effectiveBits.toFixed(1) + " 位元</strong>。";
+  $("penaltyList").innerHTML = r.penalties.length
+    ? r.penalties.map(p => "<li>" + p.detail + (p.bits ? "（約 −" + p.bits.toFixed(0) + " 位元）" : "") + "</li>").join("")
+    : (pw.length ? "<li class='good'>未偵測到常見字典字、連號、重複或日期模式。</li>" : "");
+  $("crackTable").innerHTML = RATES.map(({name, rate}) => {
+    const t = crackTimeSeconds(r.effectiveBits, rate);
+    const cls = t < 86400 ? "bad" : (t < 86400 * 365 * 100 ? "warn" : "good");
+    return "<tr><td>" + name + "</td><td class='mono'>" + rate.toExponential(0).replace("e+","×10^") +
+      "</td><td class='" + cls + "'><strong>" + (pw.length ? formatDuration(t) : "—") + "</strong></td></tr>";
+  }).join("");
+}
+function updatePhrase(){
+  const n = +$("wordsRange").value;
+  $("wordsVal").textContent = n;
+  const bits = passphraseEntropy(n);
+  $("phraseOut").innerHTML = n + " 個隨機單字 ≈ <strong>" + bits.toFixed(1) + " 位元</strong>熵值；" +
+    "即使密碼以 MD5 儲存（示意 10^11 次/秒），平均破解也要 " + formatDuration(crackTimeSeconds(bits, 1e11)) +
+    "；以 Argon2id 儲存則要 " + formatDuration(crackTimeSeconds(bits, 1e3)) + "。";
+}
+$("pwIn").addEventListener("input", update);
+document.querySelectorAll("[data-ex]").forEach(b => b.addEventListener("click", () => { $("pwIn").value = b.dataset.ex; update(); }));
+$("clearBtn").addEventListener("click", () => { $("pwIn").value = ""; update(); $("pwIn").focus(); });
+$("wordsRange").addEventListener("input", updatePhrase);
+update(); updatePhrase();
+
+window.__app = { charsetSize, naiveEntropy, deLeet, longestSequence, analyzePassword, scoreFor,
+  crackTimeSeconds, formatDuration, passphraseEntropy, RATES, DICTIONARY };
+</script>
+</body>
+</html>
